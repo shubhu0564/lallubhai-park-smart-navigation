@@ -6,6 +6,7 @@ import {
   Marker,
   LayersControl,
   ScaleControl,
+  ZoomControl,
   Pane,
   useMap,
 } from "react-leaflet";
@@ -16,24 +17,65 @@ const DATA_PATH = "/data/";
 const INITIAL_CENTER = [19.05, 72.90];
 const INITIAL_ZOOM = 17;
 
-const getFeatureName = (feature, fallback = "Unnamed location") => {
+const cleanPropertyValue = (value) => {
+  if (value === null || value === undefined) return "";
+  const text = String(value).trim();
+  if (!text || ["null", "undefined", "none", "n/a"].includes(text.toLowerCase())) {
+    return "";
+  }
+  return text;
+};
+
+// LP_Bldg_Numbered.geojson uses BLDG_NAME, MAP_LABEL, MAP_NO and BLDG_NO.
+// Prefer the GIS-provided building name; never invent a real-world name.
+const getFeatureName = (feature, fallback = "Unlabelled GIS footprint") => {
   const p = feature?.properties || {};
   const candidates = [
-    p.BLDG_NAME, p.bldg_namee, p.bldg_name, p.building_name,
-    p.buildingName, p.Name, p.NAME, p.name, p.Landmark,
-    p.LANDMARK, p.landmark, p.TYPE, p.Type,
+    p.BLDG_NAME,
+    p.bldg_name,
+    p.building_name,
+    p.MAP_LABEL,
+    p.map_label,
+    p.Name,
+    p.NAME,
+    p.name,
+    p.Landmark,
+    p.LANDMARK,
+    p.landmark,
   ];
-  const found = candidates.find(
-    (value) => typeof value === "string" && value.trim().length > 0
-  );
-  return found ? found.trim() : fallback;
+
+  for (const candidate of candidates) {
+    const value = cleanPropertyValue(candidate);
+    if (value) {
+      // MAP_LABEL contains both the map number and the building name.
+      // Keep it as a name only when no separate BLDG_NAME is available.
+      return value;
+    }
+  }
+
+  return fallback;
 };
 
 const getBuildingNumber = (feature) => {
   const p = feature?.properties || {};
+  const directNumber =
+    cleanPropertyValue(p.MAP_NO) ||
+    cleanPropertyValue(p.map_no);
+
+  if (directNumber) return directNumber;
+
+  // MAP_LABEL values in this dataset are formatted as "12 Building Name".
+  const mapLabel = cleanPropertyValue(p.MAP_LABEL || p.map_label);
+  if (mapLabel) {
+    const match = mapLabel.match(/^([0-9]+(?:\/[0-9]+)*)\s+/);
+    if (match) return match[1];
+  }
+
   return (
-    p.MAP_NO ?? p.map_no ?? p.MAP_NUM ?? p.map_num ??
-    p.BLDG_NO ?? p.bldg_no ?? p.building_no ?? p.Building_No ??
+    cleanPropertyValue(p.BLDG_NO) ||
+    cleanPropertyValue(p.bldg_no) ||
+    cleanPropertyValue(p.building_no) ||
+    cleanPropertyValue(p.Building_No) ||
     "Not available"
   );
 };
@@ -156,6 +198,116 @@ function HighlightLayer({ places = [], onSelectPlace, style, prefix }) {
   );
 }
 
+
+function MapInteractionController({ enabled }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const handlers = [
+      map.dragging,
+      map.touchZoom,
+      map.doubleClickZoom,
+      map.scrollWheelZoom,
+      map.boxZoom,
+      map.keyboard,
+    ];
+
+    handlers.forEach((handler) => {
+      if (!handler) return;
+      if (enabled) handler.enable();
+      else handler.disable();
+    });
+
+    const timer = window.setTimeout(() => {
+      map.invalidateSize({ pan: false });
+    }, 150);
+
+    return () => window.clearTimeout(timer);
+  }, [enabled, map]);
+
+  return null;
+}
+
+
+function FullscreenMapChrome({ selectedPlace, selectedCenter, onExit }) {
+  const map = useMap();
+
+  const resetView = () => {
+    map.closePopup();
+    map.invalidateSize({ pan: false });
+    map.setView(INITIAL_CENTER, INITIAL_ZOOM, { animate: true });
+  };
+
+  const zoomIn = () => map.zoomIn();
+  const zoomOut = () => map.zoomOut();
+
+  const openDirections = () => {
+    if (!selectedCenter) return;
+    const [latitude, longitude] = selectedCenter;
+    const destination = `${latitude},${longitude}`;
+    const directionsUrl =
+      `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=walking`;
+    window.open(directionsUrl, "_blank", "noopener,noreferrer");
+  };
+
+  const selectedName = selectedPlace?.name || "Select a building";
+  const selectedNumber =
+    selectedPlace?.buildingNumber && selectedPlace.buildingNumber !== "Not available"
+      ? `No: ${selectedPlace.buildingNumber}`
+      : selectedPlace?.detail || "Search for a building or click one on the map";
+
+  return (
+    <>
+      <div className="gis-fullscreen-legend" aria-label="Map legend">
+        <div className="gis-legend-row">
+          <span className="gis-legend-line gis-legend-boundary" />
+          <span>Park Boundary</span>
+        </div>
+        <div className="gis-legend-row">
+          <span className="gis-legend-square gis-legend-building" />
+          <span>Building</span>
+        </div>
+        <div className="gis-legend-row">
+          <span className="gis-legend-square gis-legend-open" />
+          <span>Open Space</span>
+        </div>
+        <div className="gis-legend-row">
+          <span className="gis-legend-line gis-legend-railway" />
+          <span>Railway</span>
+        </div>
+      </div>
+
+      <div className="gis-fullscreen-bottom-bar">
+        <div className="gis-fullscreen-place">
+          <span className="gis-fullscreen-place-pin" aria-hidden="true">⌖</span>
+          <div className="gis-fullscreen-place-copy">
+            <strong>{selectedName}</strong>
+            <small>{selectedNumber}</small>
+          </div>
+        </div>
+        <div className="gis-fullscreen-actions">
+          <button
+            type="button"
+            className="gis-fullscreen-directions"
+            onClick={openDirections}
+            disabled={!selectedCenter}
+            title={selectedCenter ? "Get walking directions" : "Select a building first"}
+          >
+            <span aria-hidden="true">➤</span>
+            <span>Get Direction</span>
+          </button>
+        </div>
+        <div className="gis-fullscreen-toolbar">
+          <button type="button" onClick={resetView} title="Reset map view" aria-label="Reset map view">◎</button>
+          <button type="button" onClick={zoomIn} title="Zoom in" aria-label="Zoom in">＋</button>
+          <button type="button" onClick={zoomOut} title="Zoom out" aria-label="Zoom out">−</button>
+          <button type="button" onClick={onExit} title="Exit fullscreen" aria-label="Exit fullscreen">⤢</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function GISMap({
   selectedPlace,
   onSelectPlace,
@@ -172,6 +324,7 @@ function GISMap({
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,6 +371,15 @@ function GISMap({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setIsFullscreen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFullscreen]);
 
   const buildingStyle = () => ({
     color: "#111111",
@@ -315,16 +477,68 @@ function GISMap({
   }
 
   return (
-    <div className="gis-map-wrapper">
+    <div
+      className={`gis-map-wrapper${isFullscreen ? " gis-map-fullscreen" : ""}`}
+      style={isFullscreen ? {
+        position: "fixed",
+        inset: 0,
+        zIndex: 99999,
+        width: "100vw",
+        height: "100dvh",
+        background: "#ffffff",
+        padding: 0,
+        margin: 0,
+      } : undefined}
+    >
+      {!isFullscreen && (
+        <button
+          type="button"
+          className="gis-map-fullscreen-button"
+          onClick={() => setIsFullscreen(true)}
+          aria-label="Open fullscreen map"
+          title="View fullscreen"
+        >
+          ⛶
+        </button>
+      )}
+
+      {isFullscreen && (
+        <button
+          type="button"
+          className="gis-map-fullscreen-button gis-map-fullscreen-exit"
+          onClick={() => setIsFullscreen(false)}
+          aria-label="Exit fullscreen map"
+          title="Exit fullscreen"
+        >
+          ✕
+        </button>
+      )}
+
       <MapContainer
         center={INITIAL_CENTER}
         zoom={INITIAL_ZOOM}
         minZoom={14}
         maxZoom={22}
-        scrollWheelZoom
-        zoomControl
+        scrollWheelZoom={false}
+        dragging={false}
+        touchZoom={false}
+        doubleClickZoom={false}
+        boxZoom={false}
+        keyboard={false}
+        zoomControl={false}
+        style={isFullscreen ? { height: "100dvh", width: "100%" } : undefined}
         className="park-map"
       >
+        <MapInteractionController enabled={isFullscreen} />
+        {isFullscreen && (
+          <FullscreenMapChrome
+            selectedPlace={selectedPlace}
+            selectedCenter={selectedCenter}
+            onExit={() => setIsFullscreen(false)}
+          />
+        )}
+        {isFullscreen && <ZoomControl position="topright" />}
+
         {/* Explicit pane order ensures open spaces receive clicks above buildings. */}
         <Pane name="buildingPane" style={{ zIndex: 410 }} />
         <Pane name="openSpacePane" style={{ zIndex: 450 }} />
@@ -354,7 +568,7 @@ function GISMap({
           <LayersControl.Overlay checked name="Buildings">
             {buildingFeatures.map((feature, index) => {
               const properties = feature.properties || {};
-              const name = getFeatureName(feature, "Unnamed building");
+              const name = getFeatureName(feature, `Unlabelled GIS footprint ${String(index + 1).padStart(2, "0")}`);
               const buildingNumber = getBuildingNumber(feature);
               const featureId =
                 properties.fid_1 ??
@@ -363,6 +577,8 @@ function GISMap({
                 properties.id ??
                 properties.BLDG_NO ??
                 properties.bldg_no ??
+                properties.MAP_LABEL ??
+                properties.MAP_NO ??
                 index;
 
               const place = {

@@ -1,0 +1,408 @@
+
+/* Lallubhai Park dashboard layout — scoped to this page */
+.app-shell {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #17263d;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 1200;
+  width: 100%;
+  background: rgba(255,255,255,.98);
+  border-bottom: 1px solid #e6e9ef;
+}
+
+.topbar-inner {
+  width: min(100% - 40px, 1240px);
+  min-height: 62px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.bmc-header-logo {
+  width: 38px;
+  height: 38px;
+  display: block;
+  object-fit: contain;
+}
+
+.brand-copy { display:flex; flex-direction:column; gap:2px; }
+.brand-name { font-size:14px; line-height:1.2; font-weight:800; color:#17263d; }
+.brand-sub { font-size:10px; color:#7a8493; line-height:1.2; }
+.top-actions { margin-left:auto; display:flex; align-items:center; gap:10px; }
+
+.lang-button,.studio-mark {
+  min-height:38px;
+  border:1px solid #e1e6ed;
+  border-radius:22px;
+  background:#fff;
+  color:#465365;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  padding:0 14px;
+}
+
+.studio-mark { width:40px; padding:0; }
+
+.page-content {
+  width:min(100% - 40px, 1240px);
+  margin:0 auto;
+  padding:18px 0 34px;
+}
+
+.hero-banner {
+  min-height:154px;
+  padding:25px 30px;
+  position:relative;
+  overflow:hidden;
+  border-radius:22px;
+  color:#fff;
+  background:linear-gradient(110deg,#079eb1 0%,#008f9e 45%,#0863ed 100%);
+  box-shadow:0 3px 8px rgba(20,61,105,.12);
+}
+
+.hero-kicker {
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:2px;
+  opacity:.9;
+  margin-bottom:12px;
+}
+
+.hero-banner h1 {
+  margin:0;
+  font-size:clamp(32px,4.2vw,54px);
+  line-height:1.02;
+  font-weight:900;
+  letter-spacing:-1.8px;
+}
+
+.hero-banner p {
+  margin:14px 0 0;
+  font-size:19px;
+  line-height:1.3;
+  font-weight:750;
+}
+
+.hero-decoration {
+  position:absolute;
+  right:5%;
+  top:50%;
+  transform:translateY(-50%);
+  color:rgba(255,255,255,.18);
+}
+
+.dashboard-aqi-row {
+  display:flex;
+  margin:14px 0 10px;
+}
+
+.aqi-card {
+  width:100%;
+  max-width:470px;
+  min-height:64px;
+  padding:10px 14px;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  background:#fff;
+  border:1px solid #e5e9ef;
+  border-radius:16px;
+  box-shadow:0 2px 7px rgba(20,40,70,.04);
+}
+
+.aqi-icon {
+  width:42px;
+  height:42px;
+  flex:0 0 42px;
+  border-radius:13px;
+  display:grid;
+  place-items:center;
+  color:#159ba6;
+  background:#e9f8f7;
+}
+
+.aqi-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+.aqi-title-line { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.aqi-title-line strong { font-size:13px; color:#1d2939; }
+.aqi-status { font-size:9px; font-weight:700; padding:3px 7px; border-radius:20px; background:#eef3f5; color:#64748b; }
+.aqi-good { background:#e7f7ec; color:#178348; }
+.aqi-moderate { background:#fff5d9; color:#a56a00; }
+.aqi-poor { background:#fde8e7; color:#b42318; }
+.aqi-main small { color:#7b8491; font-size:9px; line-height:1.3; }
+.aqi-main .aqi-pollutants { font-size:8px; }
+.aqi-temperature { flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:3px; padding-left:10px; border-left:1px solid #edf0f3; }
+.aqi-temperature strong { font-size:14px; color:#263445; }
+.aqi-temperature small { font-size:9px; color:#7b8491; }
+
+.search-section { margin:10px 0 12px; }
+.search-wrap {
+  min-height:44px;
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:0 14px;
+  border:1px solid #e1e6ed;
+  border-radius:24px;
+  background:#fff;
+  color:#97a1af;
+  box-shadow:0 2px 8px rgba(20,40,70,.035);
+}
+.search-wrap input {
+  flex:1;
+  min-width:0;
+  border:0;
+  outline:0;
+  background:transparent;
+  color:#273548;
+  font-size:13px;
+}
+.search-wrap input::placeholder { color:#9aa4b2; }
+
+.category-panel {
+  padding:12px;
+  border:1px solid #e2e7ed;
+  border-radius:18px;
+  background:#fff;
+  box-shadow:0 2px 8px rgba(20,40,70,.035);
+  margin:0 0 14px;
+}
+.category-grid {
+  display:grid;
+  grid-template-columns:1.35fr 1fr 1fr 1.15fr;
+  gap:8px;
+}
+.category {
+  min-height:58px;
+  padding:8px 10px;
+  display:grid;
+  grid-template-columns:28px minmax(0,1fr) auto;
+  align-items:center;
+  gap:7px;
+  text-align:left;
+  border:1px solid #e4e9ef;
+  border-radius:13px;
+  background:#fff;
+  color:#273548;
+  cursor:pointer;
+  transition:background .15s ease,border-color .15s ease;
+}
+.category:hover,.category.active { background:#f1fbf9; border-color:#9bd9cf; }
+.category-icon {
+  width:27px;
+  height:27px;
+  display:grid;
+  place-items:center;
+  border-radius:9px;
+  background:#eaf8f5;
+  color:#159c87;
+}
+.category-icon svg { width:16px; height:16px; }
+.category-label { font-size:10px; line-height:1.25; font-weight:650; }
+.category-count { color:#8993a1; font-size:9px; white-space:nowrap; }
+
+.filter-summary { margin:10px 3px 0; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#687487; }
+.filter-summary button { border:0; background:transparent; color:#078c91; font-weight:700; cursor:pointer; }
+.search-results { margin-top:8px; }
+.search-result-item { width:100%; }
+
+.map-section {
+  overflow:hidden;
+  border:1px solid #e1e6ed;
+  border-radius:18px;
+  background:#fff;
+  box-shadow:0 3px 10px rgba(20,40,70,.04);
+}
+.section-title { padding:14px 16px; }
+.map-frame { min-height:420px; }
+
+@media (max-width:700px) {
+  .topbar-inner { width:calc(100% - 22px); min-height:54px; gap:8px; }
+  .brand-mark { width:34px; height:34px; min-width:34px; }
+  .bmc-header-logo { width:32px; height:32px; }
+  .brand-name { font-size:11px; }
+  .brand-sub { font-size:8px; }
+  .top-actions { gap:6px; }
+  .lang-button { min-height:32px; padding:0 10px; font-size:11px; }
+  .studio-mark { width:33px; min-height:33px; }
+  .page-content { width:calc(100% - 22px); padding:12px 0 24px; }
+  .hero-banner { min-height:112px; padding:17px 16px; border-radius:15px; }
+  .hero-kicker { font-size:8px; letter-spacing:1.5px; margin-bottom:8px; }
+  .hero-banner h1 { font-size:29px; letter-spacing:-.8px; }
+  .hero-banner p { font-size:13px; margin-top:8px; }
+  .hero-decoration { right:4%; opacity:.8; }
+  .hero-decoration svg { width:48px; height:48px; }
+  .dashboard-aqi-row { margin:9px 0 8px; }
+  .aqi-card { min-height:54px; padding:7px 9px; gap:8px; border-radius:12px; }
+  .aqi-icon { width:34px; height:34px; flex-basis:34px; }
+  .aqi-icon svg { width:19px; height:19px; }
+  .aqi-title-line strong { font-size:11px; }
+  .aqi-status { font-size:8px; padding:2px 5px; }
+  .aqi-main small { font-size:8px; }
+  .aqi-main .aqi-pollutants { font-size:7px; }
+  .aqi-temperature strong { font-size:12px; }
+  .aqi-temperature small { font-size:8px; }
+  .search-section { margin:8px 0 9px; }
+  .search-wrap { min-height:39px; padding:0 11px; }
+  .search-wrap input { font-size:11px; }
+  .category-panel { padding:8px; border-radius:14px; margin-bottom:10px; }
+  .category-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+  .category { min-height:54px; padding:6px; grid-template-columns:22px minmax(0,1fr); gap:5px; border-radius:10px; }
+  .category-icon { width:22px; height:22px; }
+  .category-icon svg { width:14px; height:14px; }
+  .category-label { font-size:8px; }
+  .category-count { display:none; }
+  .map-frame { min-height:360px; }
+}
+
+@media (max-width:390px) {
+  .hero-banner h1 { font-size:26px; }
+  .category-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .category { min-height:48px; grid-template-columns:24px minmax(0,1fr) auto; }
+  .category-count { display:block; }
+}
+
+
+/* Category cards: only the four requested categories are rendered by App.jsx. */
+
+/* Results panel is deliberately placed after the GIS map. */
+.below-map-results {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 16px 0 20px;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid #e5e9ed;
+  border-radius: 18px;
+  box-shadow: 0 4px 16px rgba(23, 38, 61, 0.045);
+}
+
+.below-map-results-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.below-map-results-heading h2 {
+  margin: 4px 0 2px;
+  color: #17263d;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.below-map-results-heading p {
+  margin: 0;
+  color: #788391;
+  font-size: 12px;
+}
+
+.below-map-clear {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  border: 1px solid #dce5e7;
+  border-radius: 20px;
+  color: #168c83;
+  background: #f5fbfa;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.below-map-results-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.below-map-results-list .search-result-item {
+  width: 100%;
+  min-width: 0;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e7ecef;
+  border-radius: 12px;
+  background: #fff;
+  color: #168c83;
+  text-align: left;
+  cursor: pointer;
+}
+
+.below-map-results-list .search-result-item > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.below-map-results-list .search-result-item strong {
+  overflow: hidden;
+  color: #17263d;
+  font-size: 13px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+.below-map-results-list .search-result-item small {
+  color: #778391;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.below-map-results-list .search-result-item.selected {
+  border-color: #159b88;
+  background: #f0faf8;
+}
+
+.below-map-empty {
+  grid-column: 1 / -1;
+  margin: 4px 0;
+  padding: 18px 8px;
+  color: #788391;
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .below-map-results {
+    margin: 12px 0 16px;
+    padding: 13px;
+    border-radius: 15px;
+  }
+
+  .below-map-results-list {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .below-map-results-list .search-result-item {
+    min-height: 54px;
+  }
+
+  .below-map-results-heading h2 {
+    font-size: 16px;
+  }
+}

@@ -18,12 +18,14 @@ import {
   Crosshair,
   Building2,
   CloudSun,
+  Activity,
   ChevronDown,
   Compass,
   HeartHandshake
 } from "lucide-react";
 
 import GISMap from "./components/GISMap";
+import "./dashboard-layout.css";
 
 const places = [
   {
@@ -70,7 +72,7 @@ const places = [
   },
   {
     id: "G",
-    name: "Sardar Vallabhai Patel Park",
+    name: "Sardar Vallabhai Patel Garden",
     category: "Park / Playground",
     detail: "Garden / open space",
     mr: "सरदार वल्लभभाई पटेल उद्यान"
@@ -106,10 +108,10 @@ const places = [
 ];
 
 const categories = [
-  { name: "Landmark", icon: Landmark },
-  { name: "Park / Playground", icon: Trees },
-  { name: "Bus Stop", icon: Bus },
-  { name: "Public Toilet", icon: Toilet }
+  { name: "Landmark", icon: Landmark, label: "Landmark" },
+  { name: "Park / Playground", icon: Trees, label: "Park / Playground" },
+  { name: "Bus Stop", icon: Bus, label: "Bus Stop" },
+  { name: "Public Toilet", icon: Toilet, label: "Public Toilet" }
 ];
 
 const categoryLabels = {
@@ -133,6 +135,78 @@ function App() {
   const [language, setLanguage] = useState("EN");
   const [mobilePanel, setMobilePanel] = useState(false);
   const [notice, setNotice] = useState("");
+  const [airQuality, setAirQuality] = useState({
+    aqi: null,
+    temperature: null,
+    pm25: null,
+    pm10: null,
+    status: "Loading air quality..."
+  });
+
+  // Live AQI and temperature for Lallubhai Park, Mumbai.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAirQuality() {
+      try {
+        const latitude = 19.111419;
+        const longitude = 72.843939;
+
+        const [airResponse, weatherResponse] = await Promise.all([
+          fetch(
+            `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latitude}&longitude=${longitude}&current=us_aqi,pm2_5,pm10`
+          ),
+          fetch(
+            `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m`
+          )
+        ]);
+
+        if (!airResponse.ok || !weatherResponse.ok) {
+          throw new Error("Live air quality data is unavailable");
+        }
+
+        const airJson = await airResponse.json();
+        const weatherJson = await weatherResponse.json();
+        const currentAir = airJson.current || {};
+        const aqi = Number.isFinite(currentAir.us_aqi)
+          ? Math.round(currentAir.us_aqi)
+          : null;
+
+        let status = "Unavailable";
+        if (aqi !== null) {
+          if (aqi <= 50) status = "Good";
+          else if (aqi <= 100) status = "Moderate";
+          else if (aqi <= 150) status = "Unhealthy for sensitive groups";
+          else if (aqi <= 200) status = "Unhealthy";
+          else if (aqi <= 300) status = "Very unhealthy";
+          else status = "Hazardous";
+        }
+
+        if (!cancelled) {
+          setAirQuality({
+            aqi,
+            temperature: weatherJson.current?.temperature_2m ?? null,
+            pm25: currentAir.pm2_5 ?? null,
+            pm10: currentAir.pm10 ?? null,
+            status
+          });
+        }
+      } catch (error) {
+        console.error("AQI loading error:", error);
+        if (!cancelled) {
+          setAirQuality((previous) => ({
+            ...previous,
+            status: "Live data unavailable"
+          }));
+        }
+      }
+    }
+
+    loadAirQuality();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Load building and open-space GIS features, then connect verified directory places.
   useEffect(() => {
@@ -163,7 +237,7 @@ function App() {
     async function loadGISPlaces() {
       try {
         const [buildingResponse, openResponse] = await Promise.all([
-          fetch("/data/LP_Bldg_Numbered.geojson"),
+          fetch("/data/LP_Bldg.geojson"),
           fetch("/data/LP_Open_spaces.geojson")
         ]);
 
@@ -197,51 +271,28 @@ function App() {
 
         buildingFeatures.forEach((feature, index) => {
           const p = feature.properties || {};
-          const sourceBuildingNo =
+          const buildingNo =
             p.BLDG_NO ??
             p.bldg_no ??
             p.building_no ??
             p.Building_No ??
-            null;
-
-          // MAP_NO is the reference-map number; BLDG_NO is the source GIS group number.
-          const mapNumber =
-            p.MAP_NO ??
-            p.map_no ??
-            p.MAP_NUM ??
-            p.map_num ??
-            null;
-
-          const mapLabel = typeof p.MAP_LABEL === "string" ? p.MAP_LABEL.trim() : "";
-          const mapLabelName = mapLabel
-            ? mapLabel.replace(/^\\s*\\d+\\s*/, "").trim()
-            : "";
+            "Not available";
 
           const actualName =
             getFeatureName(feature) ||
-            mapLabelName ||
-            (mapNumber !== null
-              ? `Building No. ${mapNumber}`
-              : sourceBuildingNo !== null
-                ? `Building No. ${sourceBuildingNo}`
-                : `Unnamed building ${index + 1}`);
+            (buildingNo !== "Not available"
+              ? `Building No. ${buildingNo}`
+              : `GIS Building ${index + 1}`);
 
-          const displayNumber = mapNumber ?? sourceBuildingNo ?? "Not available";
-          const hasSourceName = Boolean(getFeatureName(feature) || mapLabelName);
-          const hasSourceNumber = mapNumber !== null || sourceBuildingNo !== null;
-          const key = hasSourceName || hasSourceNumber
-            ? `${normalizeName(actualName)}-${String(displayNumber)}`
-            : `${normalizeName(actualName)}-${index}`;
+          const key = `${normalizeName(actualName)}-${String(buildingNo)}`;
 
           if (!groupedBuildings.has(key)) {
             groupedBuildings.set(key, {
               id: `GIS-${key}`,
               name: actualName,
               category: "GIS Building",
-              buildingNo: displayNumber,
-              buildingNumber: displayNumber,
-              mapNumber,
-              sourceBuildingNo,
+              buildingNo,
+              buildingNumber: buildingNo,
               features: [],
             });
           }
@@ -253,11 +304,9 @@ function App() {
           id: item.id,
           name: item.name,
           category: item.category,
-          detail: `Map No: ${item.buildingNumber}`,
+          detail: `Building No: ${item.buildingNumber}`,
           buildingNo: item.buildingNo,
           buildingNumber: item.buildingNumber,
-          mapNumber: item.mapNumber,
-          sourceBuildingNo: item.sourceBuildingNo,
           feature: {
             type: "FeatureCollection",
             features: item.features
@@ -415,10 +464,7 @@ function App() {
         category === "Park / Playground" &&
         ["A", "G"].includes(String(place.id));
 
-      // When the user types a search, search across every category.
-      // The category selection is used only when the search box is empty.
       const matchesCategory =
-        searchValue.length > 0 ||
         category === "All places" ||
         place.category === category ||
         isOneOfEightOfficialLandmarks ||
@@ -444,9 +490,6 @@ function App() {
   // Select the actual GeoJSON feature so the map can highlight its polygon.
   const selectPlace = (place) => {
     if (!place) return;
-    // Clear category-wide highlighting when an individual place is selected.
-setCategory("All places");
-setQuery("");
 
     const properties = place.feature?.properties || {};
 
@@ -617,13 +660,8 @@ setQuery("");
           >
             <img
               src="/bmc-logo.png"
-              alt="Brihanmumbai Municipal Corporation emblem"
-              style={{
-                width: "42px",
-                height: "46px",
-                objectFit: "contain",
-                display: "block",
-              }}
+              alt="Brihanmumbai Municipal Corporation"
+              className="bmc-header-logo"
             />
           </button>
 
@@ -648,25 +686,15 @@ setQuery("");
               <ChevronDown size={15} />
             </button>
 
-            <a
+            <button
               className="studio-mark"
-              href="https://sapthakalaa.co.in/"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Visit Sapthakalaa website"
-              title="Visit Sapthakalaa"
+              aria-label="Project information"
+              onClick={() =>
+                setNotice("Lallubhai Park GIS Smart Navigation")
+              }
             >
-              <img
-                src="/sapthakalaa-logo.png"
-                alt="Sapthakalaa"
-                style={{
-                  width: "30px",
-                  height: "30px",
-                  objectFit: "contain",
-                  display: "block",
-                }}
-              />
-            </a>
+              <Compass size={23} />
+            </button>
 
             <button
               className="mobile-menu"
@@ -703,36 +731,42 @@ setQuery("");
           </div>
         </section>
 
-        {/* STATUS */}
-        <section className="status-row">
-          <div className="status-card">
-            <span className="status-icon">
-              <CloudSun size={24} />
+        {/* LIVE AIR QUALITY */}
+        <section className="status-row dashboard-aqi-row">
+          <div className="aqi-card">
+            <span className="aqi-icon">
+              <CloudSun size={23} />
             </span>
 
-            <div className="status-copy">
-              <strong>Park GIS navigation map</strong>
-              <small>
-                Explore buildings and public facilities
+            <div className="aqi-main">
+              <div className="aqi-title-line">
+                <strong>AQI {airQuality.aqi ?? "--"}</strong>
+                <span className={`aqi-status ${
+                  airQuality.aqi !== null && airQuality.aqi <= 50
+                    ? "aqi-good"
+                    : airQuality.aqi !== null && airQuality.aqi <= 100
+                    ? "aqi-moderate"
+                    : "aqi-poor"
+                }`}>
+                  {airQuality.status}
+                </span>
+              </div>
+              <small>Air Quality · Lallubhai Park, Mumbai</small>
+              <small className="aqi-pollutants">
+                PM2.5: {airQuality.pm25 == null ? "--" : `${Number(airQuality.pm25).toFixed(1)} µg/m³`}
+                {"  "}·{"  "}
+                PM10: {airQuality.pm10 == null ? "--" : `${Number(airQuality.pm10).toFixed(1)} µg/m³`}
               </small>
             </div>
 
-            <span className="status-count">
-              {gisLoading ? "..." : gisPlaces.length}
-              <small> buildings</small>
-            </span>
-
-            <ChevronRight size={17} />
-          </div>
-
-          <div className="live-gps">
-            <span className="gps-dot" />
-            <span>Live GPS tracking</span>
-
-            <button onClick={locate}>
-              Enable
-              <LocateFixed size={15} />
-            </button>
+            <div className="aqi-temperature">
+              <strong>
+                {airQuality.temperature == null
+                  ? "--°C"
+                  : `${Math.round(airQuality.temperature)}°C`}
+              </strong>
+              <small>Temperature</small>
+            </div>
           </div>
         </section>
 
@@ -787,70 +821,24 @@ setQuery("");
 
                   <span className="category-label">
                     {language === "MR"
-                      ? categoryLabels[item.name]
-                      : item.name}
+                      ? categoryLabels[item.name] || item.name
+                      : item.label || item.name}
                   </span>
+                  <small className="category-count">
+                    {allPlaces.filter((place) =>
+                      place.category === item.name ||
+                      (item.name === "Landmark" &&
+                        ["A", "B", "C", "D", "E", "F", "H"].includes(String(place.id))) ||
+                      (item.name === "Park / Playground" &&
+                        ["A", "G"].includes(String(place.id)))
+                    ).length}
+                  </small>
                 </button>
               );
             })}
           </div>
 
-          {(query.trim() || (category !== "All places" && category !== "Landmark" && category !== "Park / Playground")) && (
-            <div className="filter-summary">
-              Showing {filtered.length} result(s)
 
-              <button
-                onClick={() => {
-                  setQuery("");
-                  setCategory("All places");
-                }}
-              >
-                Show all
-              </button>
-            </div>
-          )}
-
-          {/* SEARCH RESULTS */}
-          {(query.trim() || (category !== "All places" && category !== "Landmark" && category !== "Park / Playground")) && (
-            <div className="search-results">
-              {filtered.length > 0 ? (
-                filtered.map((place) => (
-                  <button
-                    key={place.id}
-                    className="search-result-item"
-                    onClick={() => selectPlace(place)}
-                    type="button"
-                    title={
-                      place.feature?.geometry
-                        ? `Show ${place.name} on the GIS map`
-                        : `${place.name}: map coordinates still need to be added`
-                    }
-                  >
-                    <MapPin size={16} />
-
-                    <span>
-                      <strong>{place.name}</strong>
-                      <small>
-                        {place.category}
-                        {place.category === "GIS Building"
-                          ? ` · Map No: ${place.buildingNumber ?? place.buildingNo ?? "Not available"}`
-                          : ""}
-                        {!place.feature?.geometry ? " · Location data pending" : ""}
-                      </small>
-                    </span>
-
-                    <ChevronRight size={16} />
-                  </button>
-                ))
-              ) : (
-                <p>
-                  {gisLoading
-                    ? "Loading GIS building data..."
-                    : "No matching places found."}
-                </p>
-              )}
-            </div>
-          )}
         </section>
 
         {/* GIS MAP */}
@@ -883,20 +871,13 @@ setQuery("");
           </div>
 
           <div className="map-frame" style={{ position: "relative", overflow: "hidden" }}>
-       <GISMap
-  selectedPlace={selected}
-  onSelectPlace={selectPlace}
-  parkHighlights={
-    category === "Park / Playground" && !selected
-      ? parkHighlights
-      : []
-  }
-  landmarkHighlights={
-    category === "Landmark" && !selected
-      ? landmarkHighlights
-      : []
-  }
-/>
+            <GISMap
+              selectedPlace={selected}
+              onSelectPlace={selectPlace}
+              parkHighlights={category === "Park / Playground" && !query.trim() ? parkHighlights : []}
+              landmarkHighlights={category === "Landmark" && !query.trim() ? landmarkHighlights : []}
+            />
+
             <div className="map-overlay-label">
               <span className="map-dot" />
               LALLUBHAI PARK · GIS MAP
@@ -953,15 +934,10 @@ setQuery("");
                 </strong>
                 <span style={{ fontSize: "10px", color: "#77817e" }}>
                   {selected
-                    ? (
-                        selected.detail ||
-                        selected.address ||
-                        (selected.buildingNumber && selected.buildingNumber !== "Not available"
-                          ? `Map No: ${selected.buildingNumber}`
-                          : selected.buildingNo && selected.buildingNo !== "Not available"
-                            ? `Map No: ${selected.buildingNo}`
-                            : selected.category)
-                      )
+                    ? (selected.address ||
+                      (selected.category === "GIS Building"
+                        ? `Building No: ${selected.buildingNumber ?? selected.buildingNo ?? "Not available"}`
+                        : selected.category))
                     : "Search for a building or click one on the map"}
                 </span>
               </div>
@@ -1031,7 +1007,73 @@ setQuery("");
           )}
         </section>
 
-        {/* INFORMATION */}
+
+        {/* FILTERED PLACES — intentionally displayed BELOW the GIS map */}
+        {(query.trim() || category !== "All places") && (
+          <section className="below-map-results" id="place-results">
+            <div className="below-map-results-heading">
+              <div>
+                <span className="section-kicker">
+                  {query.trim() ? "SEARCH RESULTS" : "SELECTED CATEGORY"}
+                </span>
+                <h2>
+                  {query.trim() ? "Matching places" : category}
+                </h2>
+                <p>Showing {filtered.length} result(s)</p>
+              </div>
+              <button
+                type="button"
+                className="below-map-clear"
+                onClick={() => {
+                  setQuery("");
+                  setCategory("All places");
+                  setSelected(null);
+                }}
+              >
+                Show all
+              </button>
+            </div>
+
+            <div className="below-map-results-list">
+              {filtered.length > 0 ? (
+                filtered.map((place) => (
+                  <button
+                    key={place.id}
+                    className={`search-result-item ${selected?.id === place.id ? "selected" : ""}`}
+                    onClick={() => selectPlace(place)}
+                    type="button"
+                    title={
+                      place.feature?.geometry
+                        ? `Show ${place.name} on the GIS map`
+                        : `${place.name}: map coordinates still need to be added`
+                    }
+                  >
+                    <MapPin size={17} />
+                    <span>
+                      <strong>{place.name}</strong>
+                      <small>
+                        {place.category}
+                        {place.buildingNo && place.category === "GIS Building"
+                          ? ` · Building No: ${place.buildingNo}`
+                          : ""}
+                        {!place.feature?.geometry ? " · Location data pending" : ""}
+                      </small>
+                    </span>
+                    <ChevronRight size={17} />
+                  </button>
+                ))
+              ) : (
+                <p className="below-map-empty">
+                  {gisLoading
+                    ? "Loading GIS building data..."
+                    : "No matching places found in this category."}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+                {/* INFORMATION */}
         <section className="history-card">
           <p>
             Explore Lallubhai Park and its surrounding
@@ -1048,69 +1090,250 @@ setQuery("");
         </section>
 
         {/* ACKNOWLEDGEMENTS */}
-        <section className="people-section">
-          <div className="people-card">
-            <div className="people-icon">
-              <HeartHandshake size={26} />
+        <section
+          className="ack-reference-section"
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            background: "#ffffff",
+            padding: "28px 16px 24px",
+            textAlign: "center",
+            borderTop: "1px solid #e5e7eb"
+          }}
+        >
+          <div
+            className="ack-reference-card"
+            style={{
+              width: "100%",
+              maxWidth: "560px",
+              margin: "0 auto",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              textAlign: "center"
+            }}
+          >
+            <h2 style={{
+              margin: "0 0 20px",
+              color: "#17263d",
+              fontSize: "clamp(22px, 5vw, 34px)",
+              lineHeight: 1.25,
+              fontWeight: 800,
+              letterSpacing: "0.22em"
+            }}>
+              GUIDED BY
+            </h2>
+
+            <img
+              className="ack-reference-photo"
+              src="/ameet-satam.jpg"
+              alt="Shri. Ameet Satam"
+              loading="eager"
+              onError={(event) => {
+                const image = event.currentTarget;
+                if (image.dataset.fallback !== "used") {
+                  image.dataset.fallback = "used";
+                  image.src = "/ameet-satam.webp";
+                }
+              }}
+              style={{
+                display: "block",
+                width: "min(220px, 62vw)",
+                height: "190px",
+                maxWidth: "100%",
+                margin: "0 auto 12px",
+                objectFit: "contain",
+                objectPosition: "center bottom",
+                border: 0,
+                borderRadius: 0,
+                boxShadow: "none",
+                background: "transparent"
+              }}
+            />
+
+            <div style={{
+              margin: "0",
+              color: "#17263d",
+              fontSize: "clamp(21px, 4.8vw, 31px)",
+              lineHeight: 1.35,
+              fontWeight: 700
+            }}>
+              Shri. Ameet Satam Ji
             </div>
 
-            <h2>GUIDED BY</h2>
-
-            <div className="people-name">
-              Shri. Ameet Satam ji
-            </div>
-
-            <p>
-              Hon’ble MLA &amp; President of BJP Mumbai
+            <p style={{
+              margin: "5px 0 24px",
+              color: "#526174",
+              fontSize: "clamp(14px, 3vw, 19px)",
+              lineHeight: 1.55
+            }}>
+              Hon’ble MLA &amp;
+              <br />
+              President of Mumbai BJP
             </p>
           </div>
 
-          <div className="people-divider" />
+          <div style={{
+            width: "100%",
+            maxWidth: "560px",
+            height: "1px",
+            margin: "0 auto 22px",
+            background: "#dfe3e8"
+          }} />
 
-          <div className="people-card">
-            <div className="people-icon gold">
-              <Building size={26} />
+          <div
+            className="ack-reference-card"
+            style={{
+              width: "100%",
+              maxWidth: "560px",
+              margin: "0 auto",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              textAlign: "center"
+            }}
+          >
+            <h2 style={{
+              margin: "0 0 20px",
+              color: "#17263d",
+              fontSize: "clamp(19px, 4.4vw, 30px)",
+              lineHeight: 1.3,
+              fontWeight: 800,
+              letterSpacing: "0.17em"
+            }}>
+              PROJECT INITIATED BY
+            </h2>
+
+            <img
+              className="ack-reference-photo"
+              src="/aneesh-makwaaney.jpg"
+              alt="Shri. Aneesh Naval Makwaaney"
+              loading="eager"
+              onError={(event) => {
+                const image = event.currentTarget;
+                if (image.dataset.fallback !== "used") {
+                  image.dataset.fallback = "used";
+                  image.src = "/aneesh-makwaaney.webp";
+                }
+              }}
+              style={{
+                display: "block",
+                width: "min(220px, 62vw)",
+                height: "190px",
+                maxWidth: "100%",
+                margin: "0 auto 12px",
+                objectFit: "contain",
+                objectPosition: "center bottom",
+                border: 0,
+                borderRadius: 0,
+                boxShadow: "none",
+                background: "transparent"
+              }}
+            />
+
+            <div style={{
+              margin: "0",
+              color: "#17263d",
+              fontSize: "clamp(19px, 4.5vw, 29px)",
+              lineHeight: 1.35,
+              fontWeight: 700
+            }}>
+              Shri. Aneesh Naval Makwaaney
             </div>
 
-            <h2>PROJECT INITIATED BY</h2>
-
-            <div className="people-name">
-              Shri. Aneesh Naval Makwaaney ji
-            </div>
-
-            <p>Corporator</p>
+            <p style={{
+              margin: "5px 0 24px",
+              color: "#526174",
+              fontSize: "clamp(14px, 3vw, 19px)",
+              lineHeight: 1.55
+            }}>
+              Corporator
+            </p>
           </div>
 
-          <div className="people-divider" />
+          <div style={{
+            width: "100%",
+            maxWidth: "560px",
+            height: "1px",
+            margin: "0 auto 22px",
+            background: "#dfe3e8"
+          }} />
 
-          <div className="people-divider" />
-
-          <div className="design-section">
-            <h2>DESIGN BY</h2>
+          <div
+            className="ack-reference-design"
+            style={{
+              width: "100%",
+              maxWidth: "560px",
+              margin: "0 auto",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              textAlign: "center"
+            }}
+          >
+            <h2 style={{
+              margin: "0 0 12px",
+              color: "#17263d",
+              fontSize: "clamp(19px, 4.5vw, 30px)",
+              lineHeight: 1.3,
+              fontWeight: 800,
+              letterSpacing: "0.22em"
+            }}>
+              DESIGN BY
+            </h2>
 
             <a
-              className="design-logo"
               href="https://sapthakalaa.co.in/"
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Visit Sapthakalaa website"
-              title="Visit Sapthakalaa"
+              aria-label="Sapthakalaa website"
+              style={{
+                width: "94px",
+                height: "94px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                margin: "0 auto 8px",
+                textDecoration: "none"
+              }}
             >
               <img
-                src="/sapthakalaa-logo.png"
+                src="/sapthakalaa-full-logo.jpg"
                 alt="Sapthakalaa"
+                loading="eager"
+                onError={(event) => {
+                  const image = event.currentTarget;
+                  if (image.dataset.fallback !== "used") {
+                    image.dataset.fallback = "used";
+                    image.src = "/sapthakalaa-logo.png";
+                  }
+                }}
                 style={{
-                  width: "48px",
-                  height: "48px",
-                  objectFit: "contain",
                   display: "block",
+                  width: "94px",
+                  height: "94px",
+                  objectFit: "contain"
                 }}
               />
             </a>
 
-            <strong>Sapthakalaa</strong>
+            <strong style={{
+              color: "#17263d",
+              fontSize: "14px",
+              lineHeight: 1.4,
+              fontWeight: 700
+            }}>
+              Sapthakalaa
+            </strong>
 
-            <small>
+            <small style={{
+              display: "block",
+              maxWidth: "230px",
+              marginTop: "4px",
+              color: "#667386",
+              fontSize: "11px",
+              lineHeight: 1.5
+            }}>
               Environmental Design, Planning and Management
             </small>
           </div>
