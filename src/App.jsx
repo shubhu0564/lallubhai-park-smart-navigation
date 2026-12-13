@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import L from "leaflet";
 import {
@@ -227,17 +226,119 @@ function App() {
         p.bldg_name ??
         p.building_name ??
         p.buildingName ??
+        p.Building_Name ??
         p.Name ??
         p.name ??
         p.NAME;
 
-      return typeof value === "string" ? value.trim() : "";
+      return value == null ? "" : String(value).trim();
     };
 
-    async function loadGISPlaces() {
+    // BMC reference-board directory (public names/numbers). Blank entries are intentionally blank.
+const BMC_BOARD_NAMES = {
+  "01": "Sir Shapoorjee B. Colony",
+  "02": "Viral Apartment",
+  "03": "Labh Saaphire",
+  "04": "Jamuna Apartment",
+  "05/06": "DLH Plaza",
+  "07": "Jay Yashwant Nagar Society",
+  "08": "Sagar Avenue",
+  "09": "Reshmi",
+  "10": "Krishnakunj",
+  "11": "Vivan Homes",
+  "12": "Platinum Park",
+  "13": "Poruchesty",
+  "14": "Shewasis",
+  "15": "Skyvue (Bhailal Bhavan Society)",
+  "16": "Amrutkunj",
+  "17": "Shreyas",
+  "18": "Mesacon",
+  "19": "Sohag Andheri",
+  "20": "Om Joshi Apartment",
+  "21": "Bakul",
+  "22": "Yashodhan Boi",
+  "23": "",
+  "24": "56 Park Avenue",
+  "25/26": "Navbahar Apartment",
+  "27": "",
+  "28": "",
+  "29": "",
+  "30": "Jijake Bhavan",
+  "31": "Rushabh Ap. 2",
+  "32": "Chandraprabha Sc. 2",
+  "33": "Avishkar",
+  "34": "Aparna Apartment",
+  "35": "Sanghavi Villa",
+  "36": "Sai Darshan",
+  "37": "Lata Kunj",
+  "38": "Dev Plaza",
+  "39": "Parvati",
+  "40": "Manisha Apt",
+  "41": "Manisha Nx.",
+  "42": "Yashomangal",
+  "43": "",
+  "44": "Abhishek Chs.",
+  "45": "Garden Court Chs.",
+  "46": "Janak Puri",
+  "47": "Bharat Apt.",
+  "48/49": "Dilnivaz Apt.",
+  "50": "Vaikuntha",
+  "51": "Navkar Poonam Chs.",
+  "52": "Shree Chs.",
+  "53": "Lalbunglow",
+  "54": "Clover Park View",
+  "55": "Phulwadi",
+  "56": "Indrayani",
+  "57": "",
+  "58": "Swasti",
+  "59": "Muktirag",
+  "60": "Kalpavriksha Orion Society",
+  "61": "Muktirag Bldg.",
+  "62": "Silver Oak",
+  "63": "Bhuimani Bhuvan",
+  "64": "Ghar Mandir",
+  "65": "Fair Heaven",
+  "66": "Masrani Hospital",
+  "67": "Usha Milan",
+  "68": "Hotel Karl Residency",
+  "69": "Hotel Park View",
+  "70": "Park Darshan Society",
+  "71": "Navkar Palace",
+  "72": "Smita",
+  "73": "Chanakya Puri",
+  "74": "Krishna Shrav",
+  "75": "Navkar Shatrunjay",
+  "76": "Shrinath Bhavan",
+  "77": "Basant Vihar",
+  "78": "Pallav Apt.",
+  "79": "Villa Kiara",
+  "80": "Pallav Bunglow",
+  "81": "Rukmini Niwas",
+  "82": "Om Dham",
+  "83": "Jeevan Dham",
+  "84": "Elegance Sahajiv Chs.",
+  "85": "Shanti Niketan",
+  "86": "Sahyadri",
+  "87": "Shivneri Chs.",
+  "88": "Nav Kalpita Chs.",
+  "89": "Tirath Apt.",
+  "90": "Kamudben",
+  "91": "Chandan Apt. C-wing",
+  "92": "Chandan Apt.",
+  "93": "Sai Jyote",
+};
+
+const BMC_GIS_NAME_OVERRIDES = {
+  "muktirag": "59",
+  "kalpvriksh orion society": "60",
+  "muktirag building": "61",
+  "sai jyote": "93"
+};
+
+async function loadGISPlaces() {
       try {
         const [buildingResponse, openResponse] = await Promise.all([
-          fetch("/data/LP_Bldg.geojson"),
+          fetch("/data/LP_Bldg_Numbered.geojson"),
           fetch("/data/LP_Open_spaces.geojson")
         ]);
 
@@ -266,47 +367,100 @@ function App() {
           (feature) => feature?.geometry
         );
 
-        // Combine multiple polygon parts belonging to the same named building.
+        // Build directory entries from the official map labels.
+        // MAP_NO is the public reference-board number. BLDG_NO is an internal
+        // GIS attribute and can differ, so it must never be shown as the map number.
+        const clean = (value) => {
+          if (value === null || value === undefined) return "";
+          const text = String(value).trim();
+          return ["", "null", "undefined", "none", "n/a"].includes(text.toLowerCase())
+            ? ""
+            : text;
+        };
+
         const groupedBuildings = new Map();
 
-        buildingFeatures.forEach((feature, index) => {
-          const p = feature.properties || {};
-          const buildingNo =
-            p.BLDG_NO ??
-            p.bldg_no ??
-            p.building_no ??
-            p.Building_No ??
-            "Not available";
+        buildingFeatures.forEach((feature) => {
+          const properties = feature.properties || {};
+          const rawMapLabel = clean(properties.MAP_LABEL ?? properties.map_label);
+          const mapLabelMatch = rawMapLabel.match(/^([0-9]+(?:\/[0-9]+)*)\s+(.+)$/);
+          const sourceName = clean(getFeatureName(feature));
+          const normalizedSourceName = normalizeName(sourceName);
+          let mapNo = clean(properties.MAP_NO ?? properties.map_no ?? properties.MAP_NUMBER ?? properties.map_number)
+            || (mapLabelMatch ? mapLabelMatch[1] : "");
 
+          // The BMC board says 59 is Muktirag, not Landmark Realty.
+          // Do not publish the conflicting GIS label as a verified public number.
+          if (mapNo === "59" && normalizedSourceName !== "muktirag") {
+            mapNo = "";
+          }
+
+          // Assign a public number without MAP_NO only for exact, reviewed name matches.
+          // Never substitute internal BLDG_NO for the BMC reference-board number.
+          if (!mapNo && BMC_GIS_NAME_OVERRIDES[normalizedSourceName]) {
+            mapNo = BMC_GIS_NAME_OVERRIDES[normalizedSourceName];
+          }
+
+          const mapLabelName = mapLabelMatch ? mapLabelMatch[2].trim() : "";
+          const boardName = mapNo ? BMC_BOARD_NAMES[mapNo] : "";
           const actualName =
-            getFeatureName(feature) ||
-            (buildingNo !== "Not available"
-              ? `Building No. ${buildingNo}`
-              : `GIS Building ${index + 1}`);
+            (boardName && boardName.trim()) ||
+            mapLabelName ||
+            sourceName;
 
-          const key = `${normalizeName(actualName)}-${String(buildingNo)}`;
+          // Do not invent names or public map numbers for blank source records.
+          // Keep these polygons visible on the GIS layer, but out of the searchable directory.
+          if (!actualName) return;
+
+          const internalBuildingNo = clean(
+            properties.BLDG_NO ??
+            properties.bldg_no ??
+            properties.building_no ??
+            properties.Building_No
+          );
+
+          const normalizedName = normalizeName(actualName);
+          const key = mapNo
+            ? `MAP-${mapNo}`
+            : `NAME-${normalizedName}-${internalBuildingNo}`;
 
           if (!groupedBuildings.has(key)) {
             groupedBuildings.set(key, {
               id: `GIS-${key}`,
               name: actualName,
               category: "GIS Building",
-              buildingNo,
-              buildingNumber: buildingNo,
+              mapNo: mapNo || "",
+              buildingNo: mapNo || "",
+              buildingNumber: mapNo || "",
+              internalBuildingNo,
+              aliases: [],
               features: [],
+              names: new Set()
             });
           }
 
-          groupedBuildings.get(key).features.push(feature);
+          const building = groupedBuildings.get(key);
+          building.features.push(feature);
+          building.names.add(actualName);
+          building.aliases.push(
+            ...[rawMapLabel, mapNo, actualName]
+              .filter(Boolean)
+              .map(String)
+          );
         });
 
         const buildings = Array.from(groupedBuildings.values()).map((item) => ({
           id: item.id,
-          name: item.name,
+          name: Array.from(item.names).join(" / "),
           category: item.category,
-          detail: `Building No: ${item.buildingNumber}`,
-          buildingNo: item.buildingNo,
-          buildingNumber: item.buildingNumber,
+          detail: item.mapNo
+            ? `Reference-board No. ${item.mapNo}`
+            : "Reference-board number not matched to a GIS footprint",
+          mapNo: item.mapNo,
+          buildingNo: item.mapNo || "",
+          buildingNumber: item.mapNo || "",
+          internalBuildingNo: item.internalBuildingNo,
+          aliases: [...new Set(item.aliases)],
           feature: {
             type: "FeatureCollection",
             features: item.features
@@ -409,12 +563,8 @@ function App() {
           if (!feature) return place;
 
           const p = feature.properties || {};
-          const number =
-            p.BLDG_NO ??
-            p.bldg_no ??
-            p.building_no ??
-            p.Number ??
-            null;
+          // BLDG_NO is an internal GIS field, not the BMC public reference number.
+          const number = null;
 
           return {
             ...place,
@@ -451,9 +601,16 @@ function App() {
     [directoryPlaces, gisPlaces]
   );
 
-  // Search.
+  // Search names, Marathi names, map labels/numbers, and GIS attribute values.
+  // Normalize punctuation and accents, then require every typed word to match.
   const filtered = useMemo(() => {
-    const searchValue = query.trim().toLowerCase();
+    const searchTokens = query
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9\u0900-\u097f]+/i)
+      .filter(Boolean);
 
     return allPlaces.filter((place) => {
       const isOneOfEightOfficialLandmarks =
@@ -470,20 +627,40 @@ function App() {
         isOneOfEightOfficialLandmarks ||
         isOneOfTwoParks;
 
-      const searchText = [
+      const featureList = place.feature?.type === "FeatureCollection"
+        ? place.feature.features || []
+        : place.feature
+          ? [place.feature]
+          : [];
+
+      const featureValues = featureList.flatMap((feature) =>
+        Object.values(feature?.properties || {}).filter(
+          (value) => typeof value === "string" || typeof value === "number"
+        )
+      );
+
+      const searchableText = [
         place.name,
         place.category,
         place.id,
         place.detail,
-        place.mr || ""
+        place.mr || "",
+        place.buildingNo ?? "",
+        place.buildingNumber ?? "",
+        ...(place.aliases || []),
+        ...featureValues
       ]
         .join(" ")
-        .toLowerCase();
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9\u0900-\u097f]+/gi, " ");
 
-      return (
-        matchesCategory &&
-        searchText.includes(searchValue)
-      );
+      const matchesSearch =
+        searchTokens.length === 0 ||
+        searchTokens.every((token) => searchableText.includes(token));
+
+      return matchesCategory && matchesSearch;
     });
   }, [allPlaces, query, category]);
 
@@ -496,13 +673,10 @@ function App() {
     setSelected({
       ...place,
       buildingNumber:
+        place.mapNo ??
         place.buildingNumber ??
         place.buildingNo ??
-        properties.BLDG_NO ??
-        properties.bldg_no ??
-        properties.building_no ??
-        properties.Number ??
-        "Not available",
+        "Not assigned in GIS source",
       selectionKey: `${place.id}-${Date.now()}`
     });
 
@@ -770,8 +944,8 @@ function App() {
           </div>
         </section>
 
-        {/* SEARCH */}
-        <section className="search-section">
+        {/* SEARCH WITH LIVE DROPDOWN RESULTS */}
+        <section className="search-section" style={{ position: "relative", zIndex: 30 }}>
           <div className="search-wrap">
             <Search size={19} />
 
@@ -780,10 +954,13 @@ function App() {
               onChange={(event) => handleSearchChange(event.target.value)}
               placeholder="Search buildings, landmarks, roads, schools..."
               aria-label="Search places"
+              aria-expanded={Boolean(query.trim())}
+              aria-controls="live-search-results"
             />
 
             {query && (
               <button
+                type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
               >
@@ -791,6 +968,140 @@ function App() {
               </button>
             )}
           </div>
+
+          {query.trim() && (
+            <div
+              id="live-search-results"
+              className="live-search-results"
+              role="listbox"
+              aria-label="Matching places"
+              style={{
+                position: "absolute",
+                top: "calc(100% + 6px)",
+                left: 0,
+                right: 0,
+                maxHeight: "260px",
+                overflowY: "auto",
+                overscrollBehavior: "contain",
+                background: "#ffffff",
+                border: "1px solid #e2e8e6",
+                borderRadius: "14px",
+                boxShadow: "0 12px 28px rgba(20, 45, 40, 0.16)",
+                padding: "6px",
+                zIndex: 3000
+              }}
+            >
+              <div style={{
+                padding: "7px 10px",
+                color: "#788681",
+                fontSize: "10px",
+                fontWeight: 700,
+                letterSpacing: "0.12em",
+                textTransform: "uppercase"
+              }}>
+                {gisLoading ? "Searching places..." : `${filtered.length} matching place${filtered.length === 1 ? "" : "s"}`}
+              </div>
+
+              {filtered.length > 0 ? (
+                filtered.slice(0, 50).map((place) => (
+                  <button
+                    key={place.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected?.id === place.id}
+                    className={`search-result-item ${selected?.id === place.id ? "selected" : ""}`}
+                    onClick={() => {
+                      selectPlace(place);
+                      setQuery("");
+                    }}
+                    style={{
+                      width: "100%",
+                      minHeight: "54px",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "11px",
+                      padding: "9px 10px",
+                      border: 0,
+                      borderBottom: "1px solid #f0f2f1",
+                      borderRadius: "9px",
+                      background: selected?.id === place.id ? "#eef9f6" : "#ffffff",
+                      color: "#1d302c",
+                      textAlign: "left",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <span style={{
+                      width: "32px",
+                      height: "32px",
+                      flex: "0 0 32px",
+                      display: "grid",
+                      placeItems: "center",
+                      borderRadius: "50%",
+                      color: "#159b87",
+                      background: "#eaf8f5"
+                    }}>
+                      {place.category === "Bus Stop" ? <Bus size={16} /> :
+                       place.category === "Park / Playground" ? <Trees size={16} /> :
+                       place.category === "Public Toilet" ? <Toilet size={16} /> :
+                       place.category === "Landmark" ? <Landmark size={16} /> :
+                       <Building2 size={16} />}
+                    </span>
+
+                    <span style={{
+                      flex: 1,
+                      minWidth: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "3px"
+                    }}>
+                      <strong style={{
+                        fontSize: "13px",
+                        lineHeight: 1.35,
+                        fontWeight: 600,
+                        overflowWrap: "anywhere"
+                      }}>
+                        {place.name}
+                        {place.category === "GIS Building" && place.buildingNo != null
+                          ? ` — Reference Map No: ${place.mapNo || place.buildingNo}`
+                          : ""}
+                      </strong>
+                      <small style={{ color: "#7b8984", fontSize: "10px" }}>
+                        {place.detail || place.category}
+                        {!place.feature?.geometry ? " · Map location pending" : ""}
+                      </small>
+                    </span>
+
+                    <span style={{
+                      flex: "0 0 auto",
+                      maxWidth: "100px",
+                      color: "#73817c",
+                      background: "#f3f6f5",
+                      borderRadius: "20px",
+                      padding: "4px 7px",
+                      fontSize: "8px",
+                      fontWeight: 700,
+                      letterSpacing: "0.08em",
+                      textTransform: "uppercase",
+                      textAlign: "center"
+                    }}>
+                      {place.category}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <div style={{
+                  padding: "18px 12px",
+                  color: "#788681",
+                  fontSize: "13px",
+                  textAlign: "center"
+                }}>
+                  {gisLoading
+                    ? "Loading GIS locations..."
+                    : "No matching places found. Try another name or building number."}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* CATEGORIES */}
@@ -936,7 +1247,7 @@ function App() {
                   {selected
                     ? (selected.address ||
                       (selected.category === "GIS Building"
-                        ? `Building No: ${selected.buildingNumber ?? selected.buildingNo ?? "Not available"}`
+                        ? `Map No: ${selected.mapNo ?? selected.buildingNumber ?? "Not assigned in GIS source"}`
                         : selected.category))
                     : "Search for a building or click one on the map"}
                 </span>
@@ -1009,15 +1320,15 @@ function App() {
 
 
         {/* FILTERED PLACES — intentionally displayed BELOW the GIS map */}
-        {(query.trim() || category !== "All places") && (
+        {category !== "All places" && (
           <section className="below-map-results" id="place-results">
             <div className="below-map-results-heading">
               <div>
                 <span className="section-kicker">
-                  {query.trim() ? "SEARCH RESULTS" : "SELECTED CATEGORY"}
+                  "SELECTED CATEGORY"
                 </span>
                 <h2>
-                  {query.trim() ? "Matching places" : category}
+                  {category}
                 </h2>
                 <p>Showing {filtered.length} result(s)</p>
               </div>
@@ -1054,7 +1365,7 @@ function App() {
                       <small>
                         {place.category}
                         {place.buildingNo && place.category === "GIS Building"
-                          ? ` · Building No: ${place.buildingNo}`
+                          ? ` · Map No: ${place.mapNo || place.buildingNo}`
                           : ""}
                         {!place.feature?.geometry ? " · Location data pending" : ""}
                       </small>

@@ -71,13 +71,8 @@ const getBuildingNumber = (feature) => {
     if (match) return match[1];
   }
 
-  return (
-    cleanPropertyValue(p.BLDG_NO) ||
-    cleanPropertyValue(p.bldg_no) ||
-    cleanPropertyValue(p.building_no) ||
-    cleanPropertyValue(p.Building_No) ||
-    "Not available"
-  );
+  // BLDG_NO is an internal GIS identifier, not the public BMC map number.
+  return "Not on reference map";
 };
 
 const getFeatureCenter = (feature) => {
@@ -321,6 +316,7 @@ function GISMap({
     streets: null,
     railway: null,
     openSpaces: null,
+    busStops: { type: "FeatureCollection", features: [] },
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -328,18 +324,61 @@ function GISMap({
 
   useEffect(() => {
     let cancelled = false;
-    const loadGeoJSON = async (fileName) => {
-      const response = await fetch(`${DATA_PATH}${fileName}`);
+
+    const emptyFeatureCollection = {
+      type: "FeatureCollection",
+      features: [],
+    };
+
+    const loadGeoJSON = async (fileName, { optional = false } = {}) => {
+      const url = `${DATA_PATH}${fileName}`;
+      const response = await fetch(url, { cache: "no-cache" });
+
       if (!response.ok) {
-        throw new Error(`Could not load ${fileName}. Check public/data/${fileName}.`);
+        if (optional && response.status === 404) {
+          console.warn(`Optional GIS layer not found: public/data/${fileName}`);
+          return emptyFeatureCollection;
+        }
+        throw new Error(
+          `Could not load ${fileName} (HTTP ${response.status}). Check that it exists in public/data/.`
+        );
       }
-      const geojson = await response.json();
+
+      const responseText = await response.text();
+      const trimmedText = responseText.trim();
+
+      if (!trimmedText || trimmedText.startsWith("<!doctype") || trimmedText.startsWith("<html")) {
+        if (optional) {
+          console.warn(`Optional GIS layer did not return GeoJSON: ${fileName}`);
+          return emptyFeatureCollection;
+        }
+        throw new Error(
+          `${fileName} returned an HTML page instead of JSON. Check its exact filename and location in public/data/. Requested URL: ${url}`
+        );
+      }
+
+      let geojson;
+      try {
+        geojson = JSON.parse(responseText);
+      } catch (parseError) {
+        if (optional) {
+          console.warn(`Optional GIS layer contains invalid JSON: ${fileName}`, parseError);
+          return emptyFeatureCollection;
+        }
+        throw new Error(`${fileName} contains invalid JSON: ${parseError.message}`);
+      }
+
       if (
         !geojson ||
         (geojson.type !== "FeatureCollection" && geojson.type !== "Feature")
       ) {
-        throw new Error(`${fileName} is not valid GeoJSON.`);
+        if (optional) {
+          console.warn(`Optional GIS layer is not valid GeoJSON: ${fileName}`);
+          return emptyFeatureCollection;
+        }
+        throw new Error(`${fileName} is not valid GeoJSON. Expected FeatureCollection or Feature.`);
       }
+
       return geojson;
     };
 
@@ -347,16 +386,20 @@ function GISMap({
       try {
         setLoading(true);
         setError("");
-        const [buildings, boundary, streets, railway, openSpaces] =
+
+        const [buildings, boundary, streets, railway, openSpaces, busStops] =
           await Promise.all([
             loadGeoJSON("LP_Bldg_Numbered.geojson"),
             loadGeoJSON("LP_BBoundary.geojson"),
             loadGeoJSON("LP_Streets.geojson"),
             loadGeoJSON("LP_Railway.geojson"),
             loadGeoJSON("LP_Open_spaces.geojson"),
+            // Bus stops are optional: their absence must not break the main map.
+            loadGeoJSON("bus-stops.geojson", { optional: true }),
           ]);
+
         if (!cancelled) {
-          setLayers({ buildings, boundary, streets, railway, openSpaces });
+          setLayers({ buildings, boundary, streets, railway, openSpaces, busStops });
         }
       } catch (err) {
         console.error("GIS data loading error:", err);
@@ -451,6 +494,13 @@ function GISMap({
       : [layers.openSpaces].filter((feature) => feature?.geometry);
   }, [layers.openSpaces]);
 
+  const busStopFeatures = useMemo(() => {
+    if (!layers.busStops) return [];
+    return layers.busStops.type === "FeatureCollection"
+      ? layers.busStops.features.filter((feature) => feature?.geometry)
+      : [layers.busStops].filter((feature) => feature?.geometry);
+  }, [layers.busStops]);
+
   const selectedFeature = selectedPlace?.feature || null;
   const selectedCenter = useMemo(
     () => getFeatureCenter(selectedFeature),
@@ -471,7 +521,7 @@ function GISMap({
       <div className="gis-map-error">
         <h3>GIS Map Loading Error</h3>
         <p>{error}</p>
-        <p>Confirm that all five GeoJSON files are in public/data.</p>
+        <p>Confirm that the five required GeoJSON files are in public/data. The bus-stops.geojson layer is optional.</p>
       </div>
     );
   }
@@ -658,6 +708,33 @@ function GISMap({
                 />
               );
             })}
+          </LayersControl.Overlay>
+
+          <LayersControl.Overlay checked name="Bus Stops">
+            {busStopFeatures.length > 0 && (
+              <GeoJSON
+                data={layers.busStops}
+                pointToLayer={(feature, latlng) =>
+                  L.circleMarker(latlng, {
+                    radius: 7,
+                    color: "#ffffff",
+                    weight: 2,
+                    fillColor: "#e53935",
+                    fillOpacity: 1,
+                  })
+                }
+                onEachFeature={(feature, layer) => {
+                  const properties = feature.properties || {};
+                  const stopName =
+                    cleanPropertyValue(properties.name) ||
+                    cleanPropertyValue(properties.NAME) ||
+                    cleanPropertyValue(properties.stop_name) ||
+                    cleanPropertyValue(properties.StopName) ||
+                    "Bus Stop";
+                  layer.bindPopup(`<strong>${L.Util.escapeHTML(stopName)}</strong>`);
+                }}
+              />
+            )}
           </LayersControl.Overlay>
 
           <LayersControl.Overlay checked name="Park Boundary">
